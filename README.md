@@ -44,12 +44,12 @@ checking, bulk testing of up to 5 URLs, and a printable HTML report.**
   user list with project counts, make/remove admin, delete users (never
   yourself or the demo user).
 - **Account settings** — change your display name and your password.
-- **Demo account** (demo only): `demo@careerplus.plus` / `Demo@CareerPlus26` —
-  it owns the seeded Example.com demo project. Change its password in
-  Account settings after signing in.
-- **Admin account** (demo only): `admin@careerplus.plus` / `Admin@CareerPlus26!` —
-  seeded on first run with admin rights. Change its password before
-  sharing any live link.
+- **Demo account** (demo only): a seeded demo account exists — its login
+  details are not published here. Change its password in Account settings
+  after signing in.
+- **Admin account** (demo only): a seeded admin account exists — its login
+  details are not published here. Change its password before sharing any
+  live link.
 
 ## Architecture
 
@@ -107,8 +107,8 @@ python3 server.py
 ```
 
 Then open **http://localhost:8001** in a browser and sign in with the
-demo account `demo@careerplus.plus` / `Demo@CareerPlus26`, or create your own
-account from the sign-in page.
+your own account from the sign-in page (or the seeded demo account, whose
+login details are not published here).
 
 The server listens on port **8001** (or `$PORT` if set, e.g. on Render).
 Stop it with `Ctrl+C`.

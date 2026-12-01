@@ -9,9 +9,9 @@ standard library only, with a SQLite database file created automatically.
 cd testing-agent
 python3 server.py
 # Open http://localhost:8001
-# Sign in with the demo account: demo@careerplus.plus / Demo@CareerPlus26
+# Sign in with the demo account: the demo account (login details not published)
 # (demo only — change the password in Profile > Account settings after signing in)
-# Admin demo: admin@careerplus.plus / Admin@CareerPlus26! (demo only — change before sharing live)
+# Admin demo: the admin account (login details not published) (demo only — change before sharing live)
 ```
 
 Stop with `Ctrl+C`. The database is `testing_agent.db` in this folder.
@@ -34,7 +34,7 @@ already has a WSGI entry point: `wsgi.py`.
    `from wsgi import application` — the file already exposes
    `application`; the stock Flask stub must be removed).
 6. Click **Reload**. Open your `https://<your-username>.pythonanywhere.com`
-   site and sign in with `demo@careerplus.plus` / `Demo@CareerPlus26`.
+   site and sign in with the demo account (login details not published).
 7. Free-tier note: PythonAnywhere may ask you to log in once every few
    months to keep a free site alive — that is one free login, no payment.
 

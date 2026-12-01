@@ -5,7 +5,8 @@ Created by CareerPlus+.
 
 Full-stack: vanilla JS frontend -> Python stdlib REST API -> SQLite.
 Auth: register/login with PBKDF2 password hashing, HttpOnly session cookie.
-Users only see their own projects. Demo login: demo@careerplus.plus / Demo@CareerPlus26.
+Users only see their own projects. Demo/admin login details are not
+published — change them before sharing a live link.
 
 Agents:
   * Planner   — turns a target URL + requirements text into ~27 test cases.
