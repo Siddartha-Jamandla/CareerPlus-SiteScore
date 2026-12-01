@@ -2,6 +2,13 @@
 
 **Created by CareerPlus+**
 
+> **Live:** https://careerplussitescore.pythonanywhere.com/
+> **GitHub:** https://github.com/Siddartha-Jamandla/CareerPlus-SiteScore
+> **User manual:** see the *SiteScore User Manual* PDF delivered with this
+> project — a complete step-by-step guide anyone can follow on their own
+> (sign in, run a test, read the score, bulk test, reports, profile,
+> admin, troubleshooting).
+
 A **complete full-stack product** that tests any website automatically —
 with **user accounts, 27 checks, an overall Score 0–100 + Grade A–F,
 per-category scores, fix suggestions for every failure, parallel link
