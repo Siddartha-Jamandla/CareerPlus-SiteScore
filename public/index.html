@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SiteScore — by CareerPlus+</title>
+<script>
+/* Apply saved theme before first paint: Light / Dark / System (auto). Default Light. */
+(function(){try{var c=localStorage.getItem("sitescore-theme")||"light";var t=c==="system"?(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):c;document.documentElement.setAttribute("data-theme",t);document.documentElement.dataset.themeChoice=c;}catch(e){}})();
+</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><strong class="main-name">SiteScore</strong> <span class="brand-sub">Agentic AI Website Tester</span> <span class="by-careerplus">by CareerPlus+</span></div>
+  <nav class="main-nav" id="mainNav" hidden aria-label="SiteScore pages">
+    <button class="nav-btn active" data-page="dashboard" id="navDashboard" type="button">Dashboard</button>
+    <button class="nav-btn" data-page="projects" id="navProjects" type="button">Projects</button>
+    <button class="nav-btn" data-page="reports" id="navReports" type="button">Reports</button>
+    <button class="nav-btn" data-page="profile" id="navProfile" type="button">Profile</button>
+    <button class="nav-btn" data-page="admin" id="navAdmin" type="button" hidden>Admin</button>
+  </nav>
+  <div class="pipeline">
+    <span class="pipe-step">Planner</span> <span class="pipe-sep" aria-hidden="true">&rarr;</span>
+    <span class="pipe-step">Executor</span> <span class="pipe-sep" aria-hidden="true">&rarr;</span>
+    <span class="pipe-step">Verifier</span>
+  </div>
+  <div class="theme-control" role="group" aria-label="Page theme">
+    <button class="theme-btn" data-theme-choice="light" id="themeLight" type="button" aria-pressed="false">Light</button>
+    <button class="theme-btn" data-theme-choice="dark" id="themeDark" type="button" aria-pressed="false">Dark</button>
+    <button class="theme-btn" data-theme-choice="system" id="themeSystem" type="button" aria-pressed="false">System</button>
+  </div>
+  <div class="auth-area" id="authArea">
+    <span id="userChip" class="user-chip" hidden></span>
+    <button class="btn" id="logoutBtn" hidden>Log out</button>
+    <button class="btn primary" id="showAuthBtn">Sign in</button>
+  </div>
+</header>
+
+<main>
+  <!-- Product landing — shown when logged out -->
+  <section class="landing" id="landing" hidden>
+    <p class="landing-eyebrow">by CareerPlus+</p>
+    <h1><span class="main-name">SiteScore</span> — test any website in seconds</h1>
+    <p class="landing-sub">Paste a URL. The Planner, Executor and Verifier agents run 27 checks — SEO, security, accessibility, performance, links and images — and give you a Score 0–100, a Grade A–F, and a fix for every failure.</p>
+    <ul class="landing-features">
+      <li><strong>27 checks</strong> — no setup, no API keys</li>
+      <li><strong>Score + Grade</strong> — see exactly what to fix, and how</li>
+      <li><strong>Bulk test + printable report</strong> — up to 5 URLs at once</li>
+    </ul>
+    <button class="btn primary btn-large" id="landingGetStarted">Get started — sign in</button>
+    <p class="muted small">Free, no card. Your projects are private to your account.</p>
+  </section>
+
+  <!-- Auth — sign in / create account -->
+  <section class="card auth-card" id="authCard" hidden>
+    <h2 id="authTitle">Sign in</h2>
+    <p class="muted small">Your projects are saved to your account. Demo account: <code>demo@careerplus.plus</code> / <code>Demo@CareerPlus26</code> (demo only — please change it after signing in). Admin account: <code>admin@careerplus.plus</code> / <code>Admin@CareerPlus26!</code> (demo only).</p>
+    <form id="authForm">
+      <label id="authNameField" hidden>Your name
+        <input type="text" id="authName" placeholder="Your name" maxlength="120">
+      </label>
+      <label>Email
+        <input type="email" id="authEmail" required placeholder="you@example.com">
+      </label>
+      <label>Password
+        <input type="password" id="authPassword" required placeholder="At least 8 characters" minlength="8">
+      </label>
+      <button type="submit" class="btn primary" id="authSubmit">Sign in</button>
+      <span id="authMsg" class="muted small"></span>
+    </form>
+    <p class="small"><button class="link-btn" id="authToggle" type="button">No account? Create one</button></p>
+  </section>
+
+  <div id="dashboard" hidden>
+    <!-- DASHBOARD page -->
+    <section class="page" id="page-dashboard">
+      <section class="stats" id="stats">
+        <div class="stat"><div class="stat-num" id="statRuns">–</div><div class="stat-label">Total runs</div></div>
+        <div class="stat"><div class="stat-num" id="statPassRate">–</div><div class="stat-label">Pass rate</div></div>
+        <div class="stat"><div class="stat-num" id="statPassed">–</div><div class="stat-label">Checks passed</div></div>
+        <div class="stat"><div class="stat-num" id="statAvgScore">–</div><div class="stat-label">Avg score /100</div></div>
+        <div class="stat danger"><div class="stat-num" id="statFailures">–</div><div class="stat-label">Open failures</div></div>
+      </section>
+      <div class="grid grid-equal">
+        <section class="card">
+          <h2>Quick test</h2>
+          <p class="muted small">Paste a URL — SiteScore creates a project and runs all 27 checks.</p>
+          <form id="quickForm">
+            <label>Website URL
+              <input type="text" id="quickUrl" required placeholder="https://example.com">
+            </label>
+            <button type="submit" class="btn primary">Test now</button>
+            <span id="quickStatus" class="muted small"></span>
+          </form>
+        </section>
+        <section class="card">
+          <h2>Latest run</h2>
+          <div id="latestRunCard"><p class="muted">No runs yet — run your first test from Projects or Quick test above.</p></div>
+          <p class="small"><button class="link-btn" id="latestRunLink" type="button">Go to Reports →</button></p>
+        </section>
+      </div>
+    </section>
+
+    <!-- PROJECTS page -->
+    <section class="page" id="page-projects" hidden>
+      <div class="grid">
+        <section class="card">
+          <h2>Create a test project</h2>
+          <form id="createForm">
+            <label>Project name
+              <input type="text" id="fName" required placeholder="e.g. My Portfolio Site" maxlength="120">
+            </label>
+            <label>Target URL
+              <input type="text" id="fUrl" required placeholder="https://example.com">
+            </label>
+            <label>Requirements <small>(one per line — the Planner turns these into test cases)</small>
+              <textarea id="fReq" rows="5" placeholder="Homepage must load fast and be secure.&#10;All internal links must work.&#10;Images must have alt text."></textarea>
+            </label>
+            <button type="submit" class="btn primary">Create project</button>
+          </form>
+          <h2 class="mt">Projects</h2>
+          <label class="search-label">Search projects
+            <input type="search" id="projectSearch" placeholder="Search by name or URL…">
+          </label>
+          <div id="projectList" class="project-list"><p class="muted">Loading…</p></div>
+          <p class="muted small" id="projectSearchEmpty" hidden>No projects match your search — try a different name or URL.</p>
+        </section>
+        <section class="card">
+          <div id="detailEmpty" class="muted">Select a project to see its test cases, run the suite and view results.</div>
+          <div id="detail" hidden>
+            <div class="detail-head">
+              <div>
+                <h2 id="dName"></h2>
+                <a id="dUrl" href="#" target="_blank" rel="noopener"></a>
+                <p class="muted" id="dReq"></p>
+              </div>
+              <button class="btn" id="exportBtn">Export JSON</button>
+              <button class="btn" id="reportBtn">View report</button>
+            </div>
+            <div id="scoreCard" class="score-card" hidden>
+              <div class="grade-circle" id="scoreGrade">–</div>
+              <div class="score-info">
+                <div class="score-num"><span id="scoreValue">–</span><span class="score-of">/100</span></div>
+                <div class="muted small" id="scoreMeta"></div>
+                <div id="categoryBars" class="category-bars"></div>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn" id="generateBtn">Generate test cases</button>
+              <button class="btn primary" id="runBtn">Run test suite</button>
+              <span id="runStatus" class="muted"></span>
+            </div>
+            <h3>Test cases <span class="count" id="caseCount"></span></h3>
+            <ul id="caseList" class="case-list"></ul>
+            <h3>Agent log <span class="muted small">— every Planner / Executor / Verifier step, with timestamps</span></h3>
+            <div id="agentLog" class="agent-log"><p class="muted">No agent activity yet. Run the suite to watch the agents work.</p></div>
+            <h3>Latest run results</h3>
+            <div id="runSummary" class="muted">No runs yet.</div>
+            <div class="table-scroll"><table class="results" id="resultsTable" hidden>
+              <thead><tr><th>Test case</th><th>Severity</th><th>Result</th><th>Details</th><th>Fix</th></tr></thead>
+              <tbody id="resultsBody"></tbody>
+            </table></div>
+            <h3>Run history</h3>
+            <div class="table-scroll"><table class="results">
+              <thead><tr><th>Run</th><th>Started</th><th>Status</th><th>Passed</th><th>Failed</th><th></th></tr></thead>
+              <tbody id="historyBody"></tbody>
+            </table></div>
+          </div>
+        </section>
+      </div>
+      <section class="card bulk-card">
+        <h2>Bulk Test — up to 5 URLs at once</h2>
+        <p class="muted small">One URL per line. Each URL gets its own project, full 27-check run, score and grade.</p>
+        <form id="bulkForm">
+          <label>URLs (one per line, max 5)
+            <textarea id="bulkUrls" rows="4" placeholder="https://example.com&#10;https://example.org"></textarea>
+          </label>
+          <label>Requirements <small>(optional, applied to every URL)</small>
+            <input type="text" id="bulkReq" placeholder="Homepage must load fast and be secure.">
+          </label>
+          <button type="submit" class="btn primary">Run bulk test</button>
+          <span id="bulkStatus" class="muted"></span>
+        </form>
+        <div id="bulkResults"></div>
+      </section>
+    </section>
+
+    <!-- REPORTS page -->
+    <section class="page" id="page-reports" hidden>
+      <section class="card">
+        <h2>Reports — all runs</h2>
+        <p class="muted small">Every completed run across your projects, with score and grade.</p>
+        <div class="actions">
+          <label>Project
+            <select id="reportProjectFilter"><option value="">All projects</option></select>
+          </label>
+          <label>Sort by
+            <select id="reportSort">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="score-desc">Score: high to low</option>
+              <option value="score-asc">Score: low to high</option>
+            </select>
+          </label>
+        </div>
+        <div id="reportsEmpty" class="muted" hidden>No runs yet — run a test from Projects or the Dashboard quick test.</div>
+        <div class="table-scroll"><table class="results" id="reportsTable">
+          <thead><tr><th>Project</th><th>Run</th><th>Started</th><th>Score</th><th>Grade</th><th>Passed</th><th>Failed</th><th></th></tr></thead>
+          <tbody id="reportsBody"></tbody>
+        </table></div>
+      </section>
+    </section>
+
+    <!-- PROFILE page -->
+    <section class="page" id="page-profile" hidden>
+      <section class="card">
+        <h2>Your profile</h2>
+        <dl class="profile-list">
+          <div><dt>Name</dt><dd id="profileName">–</dd></div>
+          <div><dt>Email</dt><dd id="profileEmail">–</dd></div>
+          <div><dt>Member since</dt><dd id="profileSince">–</dd></div>
+          <div><dt>Total projects</dt><dd id="profileProjects">–</dd></div>
+          <div><dt>Total runs</dt><dd id="profileRuns">–</dd></div>
+          <div><dt>Best score</dt><dd id="profileBest">–</dd></div>
+          <div><dt>Average score</dt><dd id="profileAvg">–</dd></div>
+        </dl>
+        <p class="muted small" id="profileEmpty" hidden>You have no projects or runs yet — create your first project on the Projects page.</p>
+      </section>
+      <section class="card settings-card" id="settingsCard">
+        <h2>Account settings</h2>
+        <form id="settingsNameForm">
+          <label>Display name
+            <input type="text" id="settingsName" required maxlength="120">
+          </label>
+          <button type="submit" class="btn">Save name</button>
+          <span id="settingsMsg" class="muted small"></span>
+        </form>
+        <form id="settingsPasswordForm">
+          <label>Current password
+            <input type="password" id="currentPassword" required minlength="8">
+          </label>
+          <label>New password
+            <input type="password" id="newPassword" required minlength="8" placeholder="At least 8 characters">
+          </label>
+          <button type="submit" class="btn">Change password</button>
+          <span id="settingsPassMsg" class="muted small"></span>
+        </form>
+        <div class="danger-zone">
+          <h3>Danger zone</h3>
+          <p class="muted small">Deleting your account permanently removes your account, projects, runs and results. This cannot be undone.</p>
+          <button class="btn danger" id="deleteAccountBtn" type="button">Delete my account</button>
+          <span id="deleteAccountMsg" class="muted small"></span>
+        </div>
+      </section>
+    </section>
+
+    <!-- ADMIN page — shown only to admins -->
+    <section class="page" id="page-admin" hidden>
+      <section class="card">
+        <h2>Admin panel</h2>
+        <p class="muted small">Admin only. Never shown to other users.</p>
+        <div class="stats" id="adminStats">
+          <div class="stat"><div class="stat-num" id="adminTotalUsers">–</div><div class="stat-label">Total users</div></div>
+          <div class="stat"><div class="stat-num" id="adminTotalProjects">–</div><div class="stat-label">Total projects</div></div>
+          <div class="stat"><div class="stat-num" id="adminTotalRuns">–</div><div class="stat-label">Total runs</div></div>
+          <div class="stat"><div class="stat-num" id="adminAvgScore">–</div><div class="stat-label">Avg score /100</div></div>
+        </div>
+        <h3>Users</h3>
+        <div id="adminUsersEmpty" class="muted" hidden>No users found.</div>
+        <div class="table-scroll"><table class="results" id="adminUsersTable">
+          <thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Projects</th><th>Admin</th><th></th></tr></thead>
+          <tbody id="adminUsersBody"></tbody>
+        </table></div>
+      </section>
+    </section>
+  </div>
+</main>
+
+<footer class="muted small"><strong>SiteScore</strong> · 27 checks · Score 0–100 + Grade A–F · Bulk test + printable report · Python stdlib only · Planner → Executor → Verifier · No API keys needed · by CareerPlus+</footer>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# Testing Agent — Created by CareerPlus+
+# Python standard library ONLY. No third-party dependencies to install.
+# This file exists so hosts like Render / PythonAnywhere have an
+# explicit (empty) requirements file. Do not add packages here.

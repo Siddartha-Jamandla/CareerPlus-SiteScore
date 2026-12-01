@@ -1,0 +1,14 @@
+# Testing Agent — Created by CareerPlus+
+# Render free web service. Stdlib only, no build step needed.
+# Render sets $PORT automatically; server.py reads it from the environment.
+services:
+  - type: web
+    name: testing-agent
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
