@@ -1230,6 +1230,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        self._security_headers()
         self.send_header("Access-Control-Allow-Origin", "*")
         for k, v in (extra_headers or {}).items():
             self.send_header(k, v)
@@ -1272,6 +1273,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self._security_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -1281,6 +1283,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self._security_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -1298,6 +1301,36 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} {fmt % args}", flush=True)
 
     # -- routing ------------------------------------------------------------
+
+    def _security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'")
+
+    def do_HEAD(self):
+        # HEAD mirrors GET headers without a body (link checkers and
+        # SiteScore use it; otherwise BaseHTTPRequestHandler -> 501).
+        real_wfile = self.wfile
+        captured = []
+        class _Capture:
+            def write(self, data):
+                captured.append(data)
+                return len(data)
+            def flush(self):
+                pass
+        self.wfile = _Capture()
+        try:
+            self.do_GET()
+        finally:
+            self.wfile = real_wfile
+        raw = b"".join(captured)
+        head = raw.split(b"\r\n\r\n", 1)[0] + b"\r\n\r\n"
+        real_wfile.write(head)
+        real_wfile.flush()
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
@@ -1522,6 +1555,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header("Content-Disposition",
                                      f'attachment; filename="sitescore-project-{project_id}.json"')
                     self.send_header("Content-Length", str(len(body)))
+                    self._security_headers()
                     self.end_headers()
                     self.wfile.write(body)
                     return
