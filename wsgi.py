@@ -124,6 +124,8 @@ def _raw_request(environ):
         if key.startswith("HTTP_") and key != "HTTP_HOST":
             name = "-".join(part.capitalize() for part in key[5:].split("_"))
             lines.append("%s: %s" % (name, value))
+    if environ.get("REMOTE_ADDR"):
+        lines.append("X-Real-IP: %s" % environ["REMOTE_ADDR"])
     lines.append("Connection: close")  # one request per handler instance
     return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body
 

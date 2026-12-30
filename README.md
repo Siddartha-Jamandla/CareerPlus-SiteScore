@@ -14,8 +14,11 @@ with **user accounts, 27 checks, an overall Score 0–100 + Grade A–F,
 per-category scores, fix suggestions for every failure, parallel link
 checking, bulk testing of up to 5 URLs, and a printable HTML report.**
 
+Seeded demo/admin passwords are **not** in the code: set `SITESCORE_DEMO_PASSWORD` / `SITESCORE_ADMIN_PASSWORD` environment variables on the host to set/rotate them (otherwise a random unguessable password is generated on first seed).
+
 ## Product overview
 
+- **Guest audit (no sign-up)** — paste a URL on the landing page and get the full 27-check score/report instantly (rate-limited, nothing saved).
 - **Sign up / sign in** — every user gets a private account; you only ever
   see your own projects, runs and scores.
 - **Landing page** — "Test any website in seconds" with the 3 key features,

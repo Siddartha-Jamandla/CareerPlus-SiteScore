@@ -20,7 +20,10 @@ No third-party dependencies. Data lives in testing_agent.db (SQLite).
 No API keys or credentials are used or needed.
 """
 
+import gzip
 import hashlib
+import ipaddress
+import socket
 import hmac
 import html as html_lib
 import json
@@ -38,7 +41,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0"
+VERSION = "1.1"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "testing_agent.db")
@@ -168,10 +171,10 @@ def init_db():
 SESSION_COOKIE = "ta_session"
 SESSION_DAYS = 7
 DEMO_EMAIL = "demo@careerplus.plus"
-DEMO_PASSWORD = "Demo@CareerPlus26"
+DEMO_PASSWORD = os.environ.get("SITESCORE_DEMO_PASSWORD") or None
 DEMO_NAME = "Demo User"
 ADMIN_EMAIL = "admin@careerplus.plus"
-ADMIN_PASSWORD = "Admin@CareerPlus26!"
+ADMIN_PASSWORD = os.environ.get("SITESCORE_ADMIN_PASSWORD") or None
 ADMIN_NAME = "SiteScore Admin"
 
 
@@ -210,7 +213,7 @@ def seed_admin_user(conn):
     if row:
         if not row["is_admin"]:
             conn.execute("UPDATE users SET is_admin=1 WHERE id=?", (row["id"],))
-        if _verify_password("admin1234", row["password_hash"]):
+        if ADMIN_PASSWORD and not _verify_password(ADMIN_PASSWORD, row["password_hash"]):
             conn.execute("UPDATE users SET password_hash=? WHERE id=?",
                          (_hash_password(ADMIN_PASSWORD), row["id"]))
         conn.commit()
@@ -218,9 +221,9 @@ def seed_admin_user(conn):
     cur = conn.execute(
         "INSERT INTO users (name, email, password_hash, is_admin, created_at)"
         " VALUES (?, ?, ?, 1, ?)",
-        (ADMIN_NAME, ADMIN_EMAIL, _hash_password(ADMIN_PASSWORD), now_iso()))
+        (ADMIN_NAME, ADMIN_EMAIL, _hash_password(ADMIN_PASSWORD or secrets.token_urlsafe(32)), now_iso()))
     conn.commit()
-    print(f"Seeded admin user {ADMIN_EMAIL} / {ADMIN_PASSWORD} (demo only)", flush=True)
+    print(f"Seeded admin user {ADMIN_EMAIL}", flush=True)
     return cur.lastrowid
 
 
@@ -261,17 +264,17 @@ def seed_demo_user(conn):
     row = conn.execute("SELECT * FROM users WHERE email=?", (DEMO_EMAIL,)).fetchone()
     if row:
         demo_id = row["id"]
-        if _verify_password("demo1234", row["password_hash"]):
+        if DEMO_PASSWORD and not _verify_password(DEMO_PASSWORD, row["password_hash"]):
             conn.execute("UPDATE users SET password_hash=? WHERE id=?",
                          (_hash_password(DEMO_PASSWORD), demo_id))
     else:
         cur = conn.execute(
             "INSERT INTO users (name, email, password_hash, created_at)"
             " VALUES (?, ?, ?, ?)",
-            (DEMO_NAME, DEMO_EMAIL, _hash_password(DEMO_PASSWORD), now_iso()))
+            (DEMO_NAME, DEMO_EMAIL, _hash_password(DEMO_PASSWORD or secrets.token_urlsafe(32)), now_iso()))
         conn.commit()
         demo_id = cur.lastrowid
-        print(f"Seeded demo user {DEMO_EMAIL} / {DEMO_PASSWORD} (demo only)", flush=True)
+        print(f"Seeded demo user {DEMO_EMAIL}", flush=True)
     conn.execute("UPDATE projects SET user_id=? WHERE user_id IS NULL", (demo_id,))
     conn.commit()
     return demo_id
@@ -293,11 +296,87 @@ def log_agent(conn, project_id, run_id, agent, message):
 # Real test tools (Executor)
 # ---------------------------------------------------------------------------
 
-USER_AGENT = {"User-Agent": "SiteScore/1.0 (+sitescore)"}
-FETCH_TIMEOUT = 10
+USER_AGENT = {
+    "User-Agent": ("Mozilla/5.0 (compatible; SiteScore/1.1; "
+                   "+https://careerplussitescore.pythonanywhere.com/)"),
+    "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+    "Accept-Encoding": "gzip",
+    "Accept-Language": "en",
+}
+FETCH_TIMEOUT = 12
 LINK_TIMEOUT = 5
 MAX_LINKS = 30
 MAX_IMAGES_CHECKED = 10
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
+
+class FetchBlocked(RuntimeError):
+    """Target cannot be fetched safely / host or hosting blocked it."""
+
+
+def _assert_public_url(url):
+    """SSRF guard: http(s) only, host must resolve to public IPs only."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise FetchBlocked("Only public http:// or https:// URLs can be audited.")
+    host = parsed.hostname.lower()
+    if host in ("localhost",) or host.endswith((".local", ".internal")):
+        raise FetchBlocked("Local/internal addresses cannot be audited.")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80),
+                                   proto=socket.IPPROTO_TCP)
+    except OSError as exc:
+        raise FetchBlocked(f"Could not resolve {host} — check the URL is correct and the site is online.") from exc
+    # Explicit internal ranges. (Not `not ip.is_global`: some hosts/proxies
+    # resolve public names into 198.18.0.0/15 or CGNAT space; those are not
+    # internal services. IP-literal URLs must still be globally routable.)
+    _blocked = [ipaddress.ip_network(n) for n in (
+        "0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16",
+        "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16",
+        "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+        "::1/128", "64:ff9b::/96", "100::/64", "2001:db8::/32",
+        "fc00::/7", "fe80::/10", "ff00::/8")]
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None and not literal.is_global:
+        raise FetchBlocked("Local/private network addresses cannot be audited.")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if any(ip.version == net.version and ip in net for net in _blocked):
+            raise FetchBlocked("Local/private network addresses cannot be audited.")
+    return parsed
+
+
+class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
+    max_redirections = 5
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _assert_public_url(newurl)  # re-validate every redirect hop
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_GuardedRedirect())
+
+
+def _read_capped(resp):
+    body = resp.read(MAX_BODY_BYTES + 1)[:MAX_BODY_BYTES]
+    if (resp.headers.get("Content-Encoding") or "").lower() == "gzip":
+        try:
+            body = gzip.decompress(body)
+        except Exception:
+            pass
+    return body
+
+
+def _fetch_once(url, timeout):
+    _assert_public_url(url)
+    req = urllib.request.Request(url, headers=USER_AGENT)
+    started = time.monotonic()
+    with _OPENER.open(req, timeout=timeout) as resp:
+        return (resp.status, dict(resp.headers), _read_capped(resp),
+                int((time.monotonic() - started) * 1000), resp.geturl())
 
 
 class PageAuditParser(HTMLParser):
@@ -420,30 +499,46 @@ class PageAuditParser(HTMLParser):
 
 
 def fetch_url(url, timeout=FETCH_TIMEOUT):
-    """Fetch one URL. Returns (status, headers_dict, body_bytes, elapsed_ms)."""
-    req = urllib.request.Request(url, headers=USER_AGENT)
-    started = time.monotonic()
+    """Fetch one URL. Returns (status, headers, body, elapsed_ms, final_url).
+
+    On a connection-level https failure, retries once over http (and vice
+    versa) so sites with broken TLS / no TLS still get an honest audit.
+    Raises FetchBlocked with a plain-language reason when unreachable —
+    e.g. free hosting whose outbound whitelist blocks the target host.
+    """
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read()
-            return resp.status, dict(resp.headers), body, int((time.monotonic() - started) * 1000)
+        return _fetch_once(url, timeout)
     except urllib.error.HTTPError as exc:
-        body = exc.read() if hasattr(exc, "read") else b""
-        return exc.code, dict(exc.headers or {}), body, int((time.monotonic() - started) * 1000)
-    except Exception as exc:  # DNS failure, timeout, refused connection, ...
-        raise RuntimeError(f"Could not fetch {url}: {exc}") from exc
+        body = b""
+        try:
+            body = _read_capped(exc)
+        except Exception:
+            pass
+        return exc.code, dict(exc.headers or {}), body, 0, exc.geturl() or url
+    except FetchBlocked:
+        raise
+    except Exception as exc:
+        parsed = urllib.parse.urlparse(url)
+        alt_scheme = "http" if parsed.scheme == "https" else "https"
+        alt = urllib.parse.urlunparse(parsed._replace(scheme=alt_scheme))
+        try:
+            return _fetch_once(alt, timeout)
+        except urllib.error.HTTPError as exc2:
+            return exc2.code, dict(exc2.headers or {}), b"", 0, exc2.geturl() or alt
+        except Exception:
+            raise FetchBlocked(
+                f"Could not fetch {parsed.hostname}. The site may be offline, "
+                "blocking automated checks, or unreachable from this server's "
+                "hosting (free hosts only allow some outbound sites). "
+                "No score was faked — try again, or audit a different URL."
+            ) from exc
 
 
 def fetch_optional(url, timeout=5):
-    """Best-effort fetch for robots.txt / sitemap / favicon.
-
-    Returns (status_or_None, body_bytes). Never raises."""
+    """Best-effort fetch for robots.txt / sitemap / favicon. Never raises."""
     try:
-        req = urllib.request.Request(url, headers=USER_AGENT)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
+        status, _h, body, _ms, _final = fetch_url(url, timeout=timeout)
+        return status, body
     except Exception:
         return None, b""
 
@@ -452,13 +547,16 @@ def check_link(url):
     """HEAD a link (fall back to GET); return (ok, status_or_error)."""
     for method in ("HEAD", "GET"):
         try:
+            _assert_public_url(url)
             req = urllib.request.Request(url, headers=USER_AGENT, method=method)
-            with urllib.request.urlopen(req, timeout=LINK_TIMEOUT) as resp:
-                return True, resp.status
+            with _OPENER.open(req, timeout=LINK_TIMEOUT) as resp:
+                return resp.status < 400, resp.status
         except urllib.error.HTTPError as exc:
-            return False, exc.code
+            if method == "HEAD" and exc.code in (403, 405, 501):
+                continue  # many hosts refuse HEAD; verify with GET
+            return exc.code < 400, exc.code
         except Exception:
-            continue  # HEAD may be disallowed; retry as GET
+            continue
     return False, "unreachable"
 
 
@@ -477,13 +575,13 @@ def audit_target(target_url):
 
     Returns a dict of evidence every check_type below consumes.
     """
-    status, headers, body, elapsed_ms = fetch_url(target_url)
+    status, headers, body, elapsed_ms, final_url = fetch_url(target_url)
     lowered = {k.lower(): v for k, v in headers.items()}
     page_html = body.decode("utf-8", errors="replace")
-    parser = PageAuditParser(target_url)
+    parser = PageAuditParser(final_url)
     parser.feed(page_html)
 
-    parsed = urllib.parse.urlparse(target_url)
+    parsed = urllib.parse.urlparse(final_url)
     origin = f"{parsed.scheme}://{parsed.netloc}"
 
     # robots.txt / sitemap.xml probes (best effort, never fatal).
@@ -521,7 +619,8 @@ def audit_target(target_url):
                 broken_images.append({"url": src, "status": code})
 
     return {
-        "url": target_url,
+        "url": final_url,
+        "requested_url": target_url,
         "status": status,
         "response_time_ms": elapsed_ms,
         "headers": lowered,
@@ -1123,7 +1222,10 @@ def seed_demo():
                  "Page must have a title and description for SEO.",
                  now_iso()))
             conn.commit()
-        project = get_project(conn, 1)
+        row = conn.execute("SELECT * FROM projects WHERE user_id=? ORDER BY id LIMIT 1",
+                           (demo_id,)).fetchone() or conn.execute(
+            "SELECT * FROM projects ORDER BY id LIMIT 1").fetchone()
+        project = dict(row)
         completed = conn.execute(
             "SELECT COUNT(*) FROM test_runs WHERE project_id=? AND status='completed'",
             (project["id"],)).fetchone()[0]
@@ -1147,14 +1249,16 @@ def seed_demo():
 # ---------------------------------------------------------------------------
 
 def normalize_url(raw):
-    raw = (raw or "").strip()
+    raw = str(raw or "").strip()
     if not raw:
         raise ValueError("target_url is required")
     if not re.match(r"^https?://", raw, re.IGNORECASE):
         raw = "https://" + raw
     parsed = urllib.parse.urlparse(raw)
-    if not parsed.netloc:
-        raise ValueError("target_url is not a valid URL")
+    if not parsed.hostname or "." not in parsed.hostname:
+        raise ValueError("Enter a valid website URL, e.g. https://example.com")
+    if parsed.username or parsed.password:
+        raise ValueError("URLs with embedded credentials are not allowed")
     return raw
 
 
@@ -1221,17 +1325,66 @@ p.muted{{overflow-wrap:anywhere}}
 </body></html>"""
 
 
+_RATE = {}
+_RATE_LOCK = threading.Lock()
+
+
+def _rate_limited(key, limit, window=3600):
+    now = time.time()
+    with _RATE_LOCK:
+        hits = [t for t in _RATE.get(key, []) if now - t < window]
+        if len(hits) >= limit:
+            _RATE[key] = hits
+            return True
+        hits.append(now)
+        _RATE[key] = hits
+        return False
+
+
+def guest_audit(raw_url):
+    """No-login audit: same 27 checks + score, nothing stored."""
+    target = normalize_url(raw_url)
+    evidence = audit_target(target)
+    results, scored = [], []
+    for title, category, severity, check_type, expected in BASE_CASES:
+        case = {"title": title, "category": category, "severity": severity,
+                "check_type": check_type, "check_value": "", "expected": expected}
+        ok, details, fix = verify_case(case, evidence)
+        results.append({"title": title, "category": category, "severity": severity,
+                        "status": "pass" if ok else "fail", "details": details,
+                        "fix": fix})
+        scored.append({"category": category, "severity": severity,
+                       "status": "pass" if ok else "fail"})
+    score, grade, category_scores = compute_scores(scored)
+    return {"url": evidence["url"], "requested_url": target, "score": score,
+            "grade": grade, "passed": sum(1 for r in results if r["status"] == "pass"),
+            "failed": sum(1 for r in results if r["status"] == "fail"),
+            "total": len(results), "category_scores": category_scores,
+            "response_time_ms": evidence["response_time_ms"],
+            "http_status": evidence["status"], "results": results}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     # -- helpers ------------------------------------------------------------
+    def _security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data:; "
+                         "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+                         "connect-src 'self'; frame-ancestors 'self'")
+        if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
+
     def _send_json(self, status, payload, extra_headers=None):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self._security_headers()
-        self.send_header("Access-Control-Allow-Origin", "*")
         for k, v in (extra_headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -1283,54 +1436,37 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=3600")
         self._security_headers()
         self.end_headers()
         self.wfile.write(body)
 
     def _read_json(self):
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise ValueError("Bad Content-Length")
+        if length > 65536:
+            raise ValueError("Request body too large")
         if not length:
             return {}
         raw = self.rfile.read(length)
         try:
-            return json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             raise ValueError("Request body is not valid JSON")
+        if not isinstance(data, dict):
+            raise ValueError("Request body must be a JSON object")
+        return data
+
+    def _client_ip(self):
+        # PythonAnywhere/WSGI passes the real client IP via X-Real-IP (wsgi.py).
+        return (self.headers.get("X-Real-IP") or self.client_address[0] or "?").strip()
 
     def log_message(self, fmt, *args):  # keep the console readable
         print(f"{self.address_string()} {fmt % args}", flush=True)
 
     # -- routing ------------------------------------------------------------
-
-    def _security_headers(self):
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "SAMEORIGIN")
-        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'")
-
-    def do_HEAD(self):
-        # HEAD mirrors GET headers without a body (link checkers and
-        # SiteScore use it; otherwise BaseHTTPRequestHandler -> 501).
-        real_wfile = self.wfile
-        captured = []
-        class _Capture:
-            def write(self, data):
-                captured.append(data)
-                return len(data)
-            def flush(self):
-                pass
-        self.wfile = _Capture()
-        try:
-            self.do_GET()
-        finally:
-            self.wfile = real_wfile
-        raw = b"".join(captured)
-        head = raw.split(b"\r\n\r\n", 1)[0] + b"\r\n\r\n"
-        real_wfile.write(head)
-        real_wfile.flush()
-
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
@@ -1340,12 +1476,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_file(os.path.join(PUBLIC_DIR, "index.html"), "text/html; charset=utf-8")
             if parts[0] == "api":
                 return self._handle_api_get(parts)
+            if parts == ["favicon.ico"]:
+                return self._send_file(os.path.join(PUBLIC_DIR, "favicon.png"), "image/png")
             # Static frontend files.
-            filename = os.path.join(PUBLIC_DIR, *parts)
-            if os.path.isfile(filename) and os.path.abspath(filename).startswith(PUBLIC_DIR):
-                ctype = "text/css" if filename.endswith(".css") else \
-                    "text/javascript" if filename.endswith(".js") else \
-                    "text/html; charset=utf-8"
+            filename = os.path.abspath(os.path.join(PUBLIC_DIR, *parts))
+            if os.path.isfile(filename) and os.path.commonpath([filename, PUBLIC_DIR]) == PUBLIC_DIR:
+                ctype = {".css": "text/css", ".js": "text/javascript",
+                         ".png": "image/png", ".ico": "image/x-icon",
+                         ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8",
+                         ".xml": "application/xml"}.get(
+                    os.path.splitext(filename)[1].lower(), "text/html; charset=utf-8")
                 return self._send_file(filename, ctype)
             return self._send_json(404, {"error": "Not found"})
         except FileNotFoundError:
@@ -1555,7 +1695,6 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header("Content-Disposition",
                                      f'attachment; filename="sitescore-project-{project_id}.json"')
                     self.send_header("Content-Length", str(len(body)))
-                    self._security_headers()
                     self.end_headers()
                     self.wfile.write(body)
                     return
@@ -1572,6 +1711,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             return self._send_json(400, {"error": str(exc)})
 
+        # --- Guest audit (public, rate-limited, nothing stored) ---
+        if parts == ["api", "guest", "audit"]:
+            if _rate_limited("guest:" + self._client_ip(), 10):
+                return self._send_json(429, {"error": "Too many guest audits from this connection — please wait a bit, or sign in for unlimited saved projects."})
+            try:
+                return self._send_json(200, guest_audit(body.get("url") or body.get("target_url")))
+            except (ValueError, FetchBlocked) as exc:
+                return self._send_json(422, {"error": str(exc)})
+            except Exception as exc:
+                return self._send_json(502, {"error": f"Audit failed: {exc}"})
         # --- Auth endpoints (public except change-*, logout) ---
         if parts == ["api", "auth", "register"]:
             return self._handle_auth_register(body)
@@ -1637,7 +1786,7 @@ class Handler(BaseHTTPRequestHandler):
             # POST /api/bulk — test up to 5 URLs in one call.
             if parts == ["api", "bulk"]:
                 urls = body.get("urls")
-                requirements = (body.get("requirements") or "").strip()
+                requirements = str(body.get("requirements") or "").strip()
                 if not isinstance(urls, list) or not urls:
                     return self._send_json(400, {"error": "urls must be a non-empty list"})
                 if len(urls) > 5:
@@ -1682,14 +1831,14 @@ class Handler(BaseHTTPRequestHandler):
 
             # POST /api/projects
             if parts == ["api", "projects"]:
-                name = (body.get("name") or "").strip()
+                name = str(body.get("name") or "").strip()
                 if not name:
                     return self._send_json(400, {"error": "name is required"})
                 try:
                     target_url = normalize_url(body.get("target_url"))
                 except ValueError as exc:
                     return self._send_json(400, {"error": str(exc)})
-                requirements = (body.get("requirements") or "").strip()
+                requirements = str(body.get("requirements") or "").strip()
                 with DB_LOCK:
                     conn = connect()
                     try:
@@ -1739,8 +1888,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- auth handlers ------------------------------------------------------
     def _handle_auth_register(self, body):
-        name = (body.get("name") or "").strip()
-        email = (body.get("email") or "").strip().lower()
+        name = str(body.get("name") or "").strip()
+        email = str(body.get("email") or "").strip().lower()
         password = body.get("password") or ""
         if not name:
             return self._send_json(400, {"error": "name is required"})
@@ -1766,7 +1915,9 @@ class Handler(BaseHTTPRequestHandler):
                                {"Set-Cookie": _session_cookie_header(token)})
 
     def _handle_auth_login(self, body):
-        email = (body.get("email") or "").strip().lower()
+        if _rate_limited("login:" + self._client_ip(), 30):
+            return self._send_json(429, {"error": "Too many sign-in attempts — please wait a bit."})
+        email = str(body.get("email") or "").strip().lower()
         password = body.get("password") or ""
         conn = connect()
         try:
@@ -1810,7 +1961,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_json(200, {"ok": True})
 
     def _handle_change_name(self, user, body):
-        name = (body.get("name") or "").strip()
+        name = str(body.get("name") or "").strip()
         if not name:
             return self._send_json(400, {"error": "name is required"})
         conn = connect()
@@ -1822,11 +1973,22 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         return self._send_json(200, {"user": _public_user(dict(row))})
 
+    def do_HEAD(self):
+        parsed = urllib.parse.urlparse(self.path)
+        parts = [x for x in parsed.path.split("/") if x]
+        if not parts or parts == ["favicon.ico"]:
+            path = os.path.join(PUBLIC_DIR, "index.html" if not parts else "favicon.png")
+            ctype = "text/html; charset=utf-8" if not parts else "image/png"
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(os.path.getsize(path)))
+            self._security_headers(); self.end_headers(); return
+        self.send_response(404); self.send_header("Content-Length", "0")
+        self._security_headers(); self.end_headers()
+
     def do_OPTIONS(self):
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self._security_headers()
         self.send_header("Content-Length", "0")
         self.end_headers()
 

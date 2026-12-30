@@ -3,20 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SiteScore — by CareerPlus+</title>
+<title>SiteScore — Free Website Audit &amp; Score | by CareerPlus+</title>
+<meta name="description" content="Paste any website URL and get a free SiteScore audit: 27 checks for SEO, security, accessibility, performance, links and images, with a Score 0–100, Grade A–F and a fix for every failure. No sign-up needed.">
+<link rel="canonical" href="https://careerplussitescore.pythonanywhere.com/">
+<link rel="icon" type="image/png" href="/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="SiteScore — Free Website Audit & Score">
+<meta property="og:description" content="27 checks, Score 0–100, Grade A–F, and a fix for every failure. Paste a URL — no sign-up needed.">
+<meta property="og:url" content="https://careerplussitescore.pythonanywhere.com/">
+<meta property="og:image" content="https://careerplussitescore.pythonanywhere.com/favicon.png">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"SiteScore","applicationCategory":"DeveloperApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"0","priceCurrency":"INR"},"creator":{"@type":"Organization","name":"CareerPlus+"}}</script>
 <script>
 /* Apply saved theme before first paint: Light / Dark / System (auto). Default Light. */
 (function(){try{var c=localStorage.getItem("sitescore-theme")||"light";var t=c==="system"?(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):c;document.documentElement.setAttribute("data-theme",t);document.documentElement.dataset.themeChoice=c;}catch(e){}})();
 </script>
 <link rel="stylesheet" href="styles.css">
-<meta name="description" content="SiteScore by CareerPlus+ — agentic AI website tester with 27 checks, a 0-100 score and printable reports.">
-<meta property="og:title" content="SiteScore — by CareerPlus+">
-<meta property="og:description" content="SiteScore by CareerPlus+ — agentic AI website tester with 27 checks, a 0-100 score and printable reports.">
-<meta property="og:type" content="website">
-<link rel="canonical" href="https://careerplussitescore.pythonanywhere.com/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2714%27%20fill%3D%27%234f46e5%27/%3E%3Ctext%20x%3D%2732%27%20y%3D%2744%27%20font-family%3D%27Arial%27%20font-size%3D%2734%27%20font-weight%3D%27bold%27%20fill%3D%27white%27%20text-anchor%3D%27middle%27%3ES%3C/text%3E%3C/svg%3E">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "SiteScore", "url": "https://careerplussitescore.pythonanywhere.com/", "applicationCategory": "BusinessApplication"}</script>
-
 </head>
 <body>
 <header class="topbar">
@@ -47,7 +49,7 @@
 
 <main>
   <!-- Product landing — shown when logged out -->
-  <section class="landing" id="landing" hidden>
+  <section class="landing" id="landing">
     <p class="landing-eyebrow">by CareerPlus+</p>
     <h1><span class="main-name">SiteScore</span> — test any website in seconds</h1>
     <p class="landing-sub">Paste a URL. The Planner, Executor and Verifier agents run 27 checks — SEO, security, accessibility, performance, links and images — and give you a Score 0–100, a Grade A–F, and a fix for every failure.</p>
@@ -56,8 +58,16 @@
       <li><strong>Score + Grade</strong> — see exactly what to fix, and how</li>
       <li><strong>Bulk test + printable report</strong> — up to 5 URLs at once</li>
     </ul>
-    <button class="btn primary btn-large" id="landingGetStarted">Get started — sign in</button>
-    <p class="muted small">Free, no card. Your projects are private to your account.</p>
+    <form id="guestForm" class="guest-form">
+      <label class="sr-only" for="guestUrl">Website URL to audit</label>
+      <input type="text" id="guestUrl" required inputmode="url" autocomplete="url"
+             placeholder="Paste a website URL — e.g. https://example.com" aria-label="Website URL to audit">
+      <button type="submit" class="btn primary btn-large" id="guestBtn">Audit free — no sign-up</button>
+    </form>
+    <p class="muted small" id="guestStatus" role="status"></p>
+    <div id="guestResult" hidden></div>
+    <button class="btn btn-large" id="landingGetStarted">Sign in to save projects &amp; history</button>
+    <p class="muted small">Free, no card. Guest audits are not saved; signed-in projects are private to your account.</p>
   </section>
 
   <!-- Auth — sign in / create account -->

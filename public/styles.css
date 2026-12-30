@@ -507,3 +507,9 @@ input, textarea { transition: border-color 0.2s ease, box-shadow 0.2s ease; }
   .auth-card code { font-size: 11px; }
   footer { padding: 12px 10px; }
 }
+
+.guest-form{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:18px 0 8px}
+.guest-form input{flex:1 1 320px;min-width:0;padding:12px 14px;font-size:16px;border:1px solid var(--border,#cbd5e1);border-radius:10px;background:var(--card,#fff);color:inherit}
+#guestResult{text-align:left;margin:18px auto;max-width:640px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:560px){.guest-form{flex-direction:column}.guest-form .btn{width:100%}}

@@ -72,7 +72,42 @@ function setAuthMode(mode) {
   const isRegister = mode === "register";
   $("authTitle").textContent = isRegister ? "Create your account" : "Sign in";
   $("authSubmit").textContent = isRegister ? "Create account" : "Sign in";
-  $("authToggle").textContent = isRegister ? "Already have an account? Sign in" : "No account? Create one";
+  
+/* ---------- Guest audit (no login) ---------- */
+$("guestForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("guestBtn"), box = $("guestResult");
+  btn.disabled = true; box.hidden = true;
+  $("guestStatus").textContent = "Auditing… fetching the site and running 27 checks (can take ~15 seconds).";
+  try {
+    const d = await api.post("/api/guest/audit", { url: $("guestUrl").value.trim() });
+    const fails = d.results.filter((r) => r.status === "fail");
+    const passes = d.results.filter((r) => r.status === "pass");
+    const cats = Object.entries(d.category_scores || {}).map(([c, v]) =>
+      `<div class="cat-bar-row"><span class="cat-name">${esc(c)}</span><span class="bar"><span class="bar-fill" style="width:${v}%"></span></span><span class="cat-pct">${v}%</span></div>`).join("");
+    box.innerHTML = `
+      <div class="score-card">
+        <div class="grade-circle ${gradeClass(d.grade)}">${esc(d.grade)}</div>
+        <div class="score-info">
+          <div class="score-num">${esc(d.score)}<span class="score-of">/100</span></div>
+          <div class="muted small">${esc(d.url)} · HTTP ${esc(d.http_status)} · ${esc(d.response_time_ms)} ms · ${d.passed} passed, ${d.failed} failed of ${d.total} checks</div>
+          <div class="category-bars">${cats}</div>
+        </div>
+      </div>
+      ${fails.length ? `<h3>Fix these (${fails.length})</h3><ul class="case-list">${fails.map((r) =>
+        `<li><span class="badge sev-${esc(r.severity)}">${esc(r.severity)}</span> <strong>${esc(r.title)}</strong>
+         <span class="cat">${esc(r.details)}${r.fix ? " — Fix: " + esc(r.fix) : ""}</span></li>`).join("")}</ul>` : "<p>Every check passed.</p>"}
+      ${passes.length ? `<h3>Passed (${passes.length})</h3><p class="muted small">${passes.map((r) => "✓ " + esc(r.title)).join(" · ")}</p>` : ""}
+      <p class="muted small">Want this saved with history and bulk tests? Create a free account below.</p>`;
+    box.hidden = false;
+    $("guestStatus").textContent = "";
+    box.scrollIntoView({ behavior: "smooth" });
+  } catch (err) {
+    $("guestStatus").textContent = err.message;
+  } finally { btn.disabled = false; }
+});
+
+$("authToggle").textContent = isRegister ? "Already have an account? Sign in" : "No account? Create one";
   $("authNameField").hidden = !isRegister;
   $("authMsg").textContent = "";
 }
